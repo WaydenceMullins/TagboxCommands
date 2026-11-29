@@ -5,6 +5,25 @@
 - A command to remove a tag, its aliases, and all tags that imply it
 - Partial aliases
 
+# Settings
+Settings dialog can be opened via userscript menu
+
+By default, commands will be executed on spacebar press. This can be changed to other key, or set to be executed on any input.
+
+## [Custom CSS](https://e621.net/users/settings?tab=advanced) aliases
+Can be used to keep alias definitions synchronized between devices
+
+Turned off by default. Page reload is required to refresh alias definitions.
+```
+/*al*
+alias1->tag1
+alias2->tag2
+*al*/
+
+/* (Post/Tag list) Removes quick blacklist, + and - buttons 25-10-20 */
+.tag-list-inc, .tag-list-exl, .tag-list-actions {display: none}
+```
+
 # Alias syntax
 This will replace `coutor` with `countershade_torso`
 ```
@@ -112,17 +131,3 @@ Can be loaded temporarily during tagging projects
 To pass definitions through search query, store them in [metatags](https://e621.net/help/cheatsheet) like status or rating, for example:
 
 [male/female status:"\*al\*alias1->tag1;alias2->tag2\*al\*"](https://e621.net/posts?tags=male%2Ffemale+artverified%3A%22*al*alias1-%3Etag1%3Balias2-%3Etag2*al*%22)
-
-## [Custom CSS](https://e621.net/users/settings?tab=advanced) aliases
-Can be used to keep alias definitions synchronized between devices
-
-Turned off by default. Page reload is required to refresh alias definitions.
-```
-/*al*
-alias1->tag1
-alias2->tag2
-*al*/
-
-/* (Post/Tag list) Removes quick blacklist, + and - buttons 25-10-20 */
-.tag-list-inc, .tag-list-exl, .tag-list-actions {display: none}
-```
