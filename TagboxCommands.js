@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tagbox Commands
 // @namespace    http://tampermonkey.net/
-// @version      0.1.5
+// @version      0.1.6
 // @description  Alias and remove commands for e621
 // @author       Waydence
 // @icon         https://cdn.jsdelivr.net/gh/WaydenceMullins/TagboxCommands@main/icon64.png
@@ -206,7 +206,7 @@ function ReplaceSortTags(event){
             let match = parameteres[parameteres.length - 1]; // last parameter is an object with capture group names as keys and matches as values
 
             rule.antcd.forEach(rAntcd=>{
-             match.tag = match.tag.replace(new RegExp(`${rAntcd}`, "g"), rule.consq); // perform substitution
+             match.tag = match.tag.replace(new RegExp(`^${rAntcd}$`, "g"), rule.consq); // perform substitution
             });
 
             // execute a command if it is found
