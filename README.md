@@ -13,7 +13,7 @@ With a script manager installed, click on the following link and follow the inst
 <a href="https://github.com/WaydenceMullins/TagboxCommands/releases/latest/download/TagboxCommands.js">
   <img src="https://img.shields.io/github/v/release/WaydenceMullins/TagboxCommands?label=Install&style=for-the-badge">
 </a>
-Req
+
 # Settings
 Settings dialog can be opened via userscript menu
 
