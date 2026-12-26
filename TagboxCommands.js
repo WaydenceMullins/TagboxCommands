@@ -320,7 +320,7 @@ tcCfgDialog.append(dTextarea);
 document.body.append(tcCfgDialog);
 //document.body.addEventListener('mousemove', ()=>console.log(event.clientX, event.clientY));
 
-GM_addStyle(`#tcCfgDialog {
-z-index:300; position:fixed; inset:0; margin:auto; width: fit-content; height: calc(100vh - 3rem); display: flex; flex-direction: row; overflow: hidden; resize: horizontal;
-textarea {resize: none; width: 100%}
-}`);
+//GM_addStyle(`#tcCfgDialog {
+//z-index:300; position:fixed; inset:0; margin:auto; width: fit-content; height: calc(100vh - 3rem); display: flex; flex-direction: row; overflow: hidden; resize: horizontal;
+//textarea {resize: none; width: 100%}
+//}`);
