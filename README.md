@@ -5,6 +5,15 @@
 - A command to remove a tag, its aliases, and all tags that imply it
 - Partial aliases
 
+# Install
+
+The project is delivered via a userscript. This means that you need a script manager, such as [Tampermonkey](https://tampermonkey.net/).  
+With a script manager installed, click on the following link and follow the instructions on the new page.
+
+<a href="https://github.com/WaydenceMullins/TagboxCommands/releases/latest/download/TagboxCommands.js">
+  <img src="https://img.shields.io/github/v/release/WaydenceMullins/TagboxCommands?label=Install&style=for-the-badge">
+</a>
+
 # Settings
 Settings dialog can be opened via userscript menu
 
