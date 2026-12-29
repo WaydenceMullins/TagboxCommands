@@ -4,9 +4,13 @@
 // @version      0.2
 // @description  Alias and remove commands for e621
 // @author       Waydence
+// @supportURL   https://github.com/WaydenceMullins/TagboxCommands
+// @homepageURL  https://e621.net/forum_topics/62454
 // @icon         https://cdn.jsdelivr.net/gh/WaydenceMullins/TagboxCommands@main/icon64.png
 // @match        https://e621.net/*
 // @match        https://e926.net/*
+// @updateURL    https://github.com/WaydenceMullins/TagboxCommands/releases/latest/download/TagboxCommands.js
+// @downloadURL  https://github.com/WaydenceMullins/TagboxCommands/releases/latest/download/TagboxCommands.js
 // @grant        GM_addStyle
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -16,29 +20,52 @@
 // ==/UserScript==
 'use strict';
 
-const csrfToken = document.head.children["csrf-token"]?.attributes.content.value, defaultCfg = {
- 'keybind':' ', 'normChr':'', 'rmChr':'-', 'invChr':'__', 'invalidateToRm': false, 'runOnKeydown':true, 'cssAliases':true, 'runDelay':0, 'rmCmdNeedsNoSpace':false,
- 'savedAliases': '#basic alias\nloatvi -> looking_at_viewer\n\n#alias with multiple antecedents\nthrquavie\nthquvi tqv -> three-quarter_view\n\n#partial alias\nbro > brown_\n\n#alias with substitution\n*.pen* -> $1_penetrating_$2'
-};
-let normChEsc, rmChEsc, rmOrNormCh, re_tagsWithRmChr, re_dispEvt, re_poolSet, re_sortGroup, tcCfg, aliasRules, subAlRules;
-let cssHref = document.querySelector('link[href^="/users/custom_style.css?md5="]')?.attributes.href.textContent||'/users/custom_style.css', curPostId = document.querySelector('meta[name="post-id"]')?.getAttribute('content')||0;
+const cfgDefns = [ // array with default config and its layout in the GUI
+ {'type': 'div', 'html': '⟺'},
+ {'id':'runOnKeybind', 'type':'checkbox', 'val':true, 'label':'Run on keybind', 'alt':'OFF: run on every tagbox text input'},
+ {'id':'runDelay', 'type':'input', 'val':0, 'label':'Run delay', 'alt':'Wait for input to stop to run commands'},
+ {'id':'keybind', 'type':'keybind', 'val':' ', 'label':'Keybind'},
+ {'id':'rmChr', 'type':'input', 'val':'-', 'label':'Remove (tagbox only)', 'alt':'Customizable remove prefix. Only affects tagbox, alias definitions still use "-".'},
+ {'id':'nondestructiveRm', 'type': 'checkbox', 'val':true, 'label':'Nondestructive remove', 'alt':'Instead of removing tag immediately, wrap it in underscores and leaving removal to E6'},
+ {'id':'cssAliases', 'type': 'checkbox', 'val':true, 'label':'CSS aliases'},
+ {'id':'quadClickToCss', 'type':'checkbox', 'val':false, 'label':'Quad click opens CSS', 'alt':'OFF: quad click on tagbox opens this GUI'},
+ {'id':'savedAliases', 'val': '##basic alias\nloatvi -> looking_at_viewer\n\n##alias with multiple antecedents\nthrquavie\nthquvi tqv -> three-quarter_view\n\n##partial alias\nbro > brown_\n\n##alias with substitution\n*.pen* -> $1_penetrating_$2'},
+ {'type': 'div', 'html': 'description placeholder'}
+], csrfToken = document.head.children["csrf-token"]?.attributes.content.value, cssPath = '/users/custom_style.css', cssAliasFocusPath = '/users/settings?find=e+d+i+t+++t+c+++css';
+
+let cmdDelayTimer, rmChEsc, re_tagsWithRmChr, re_dispEvt, re_poolSet, re_sortGroupLine, re_undoRm, tcCfg, aliasRules, subAlRules, cssHref = document.querySelector(`link[href^="${cssPath}?md5="]`)?.attributes.href.textContent||cssPath, curPostId = document.querySelector('meta[name="post-id"]')?.getAttribute('content')||0;
 SetCfg();
 
-unsafeWindow.tcLog = ()=>{console.log(aliasRules, subAlRules, tcCfg)};
+unsafeWindow.tcLog = unsafeWindow.logTc = ()=>{console.log(aliasRules, subAlRules, tcCfg)};
 
-if (location.pathname === '/users/settings') document.querySelector('settings-entry[group="customization"] settings-save button')?.addEventListener('click', ()=>GM_setValue("time", Date.now()));
-GM_addValueChangeListener("time", SetCfg);
+if (location.pathname === '/users/settings') document.body.querySelector('settings-entry[group="customization"] settings-save button')?.addEventListener('click', ()=>GM_setValue("lastCfgUpd", Date.now()));
+GM_addValueChangeListener("lastCfgUpd", SetCfg); // reload settings when they've been updated or ^ CSS was saved ^
+
+function CrElm(elmName, elmProperties, elmAttributes){
+ let newElm = Object.assign(document.createElement(elmName), elmProperties);
+ for (const attrName in elmAttributes) newElm.setAttribute(attrName, elmAttributes[attrName]);
+ return newElm;
+}
+
+function CheckCfg(){for (const def of cfgDefns) if (typeof tcCfg[def.id] !== typeof def.val) tcCfg[def.id] = def.val} // check cfg for invalid/missing values and reset them
+
+function ResetCfg(){
+ tcCfg = {}; //                  wipe current cfg
+ CheckCfg(); //                  set it to defaults
+ GM_setValue("tcCfg", tcCfg); // save current cfg
+ SetCfg(); //                    load from saved
+}
 
 function SetCfg(){
- tcCfg = GM_getValue("tcCfg", defaultCfg);
+ tcCfg = GM_getValue("tcCfg", {});
+ CheckCfg();
 
- normChEsc = RegExp.escape(tcCfg.normChr);
  rmChEsc = RegExp.escape(tcCfg.rmChr);
- rmOrNormCh = `(?:${rmChEsc}|${normChEsc})`;
- re_tagsWithRmChr = new RegExp(`(?<!\\S)${rmChEsc}(\\S+)${tcCfg.runOnKeydown&&tcCfg.rmCmdNeedsNoSpace ? '' : '(?=\\s)'}`,'g');
- re_dispEvt = new RegExp(`(?<!\\S)${rmOrNormCh}?\\$ *(\\S+) *(.*){(.+)}\\??(?!\\S)`,'g');
- re_poolSet = new RegExp(`(?<!\\S)(?:(${rmChEsc})|(${normChEsc}))(?:(set)|(pool)):(\\d+)(?!\\S)`,'gi');
- re_sortGroup = new RegExp(`(.* +|^ *)${rmOrNormCh}?(?:SortTags|(SortGroupTags))( *$| +.*)`,'gm');
+ re_tagsWithRmChr = new RegExp(`(?<!\\S)${rmChEsc}(\\S+)${tcCfg.runOnKeybind ? '' : '(?=\\s)'}`, 'g');
+ re_dispEvt = new RegExp(`(?<!\\S)${rmChEsc}?{ *([^\\s@]+) *(.*) *@(.*)}\\??(?!\\S)`, 'g'); // dispatch event syntax
+ re_poolSet = new RegExp(`(?<!\\S)(${rmChEsc}?)(?:(set)|(pool)):(\\d+)(?!\\S)`,'g');
+ re_sortGroupLine = new RegExp(`(.* +|^ *)${rmChEsc}?(?:SortTags|(SortGroupTags))( *$| +.*)`,'g');
+ re_undoRm = new RegExp(`(?<!\\S)${rmChEsc}?UndoRm(?!\\S)|(?<!\\S)_(\\S+)_(?!\\S)`, 'g');
 
  aliasRules = [];
  subAlRules = {};
@@ -48,14 +75,14 @@ function SetCfg(){
  aliasRules = aliasRules.concat(ParseAliases(decodeURIComponent(location.search.replaceAll('+'," ")).match(/(?<=\S+:" *?\*al\*)[^]+?>[^]+?(?=\*al\* *?")/g)?.join(' '), true));
 
  EsixRequest({'path': cssHref, 'readMethod': 'text'}, AddCssAliases, undefined, ErrorToast, {'errHead': 'CSS alias error'});
- cssHref = `/users/custom_style.css?v=${Date.now()}`; // bypass browser cache on second and later confing set
+ cssHref = `${cssPath}?v=${Date.now()}`; // bypass browser cache on second and later confing set
 }
 
 function AddCssAliases(esixResp){aliasRules = ParseAliases(esixResp.match(/(?<=\/ *?\*al\*)[^]+?>[^]+?(?=\*al\* *?\/)/g)?.join(' '), false).concat(aliasRules)}
 
 function ParseAliases(aliasStr, fromSearch){
  if (!aliasStr) return [];
- aliasStr = aliasStr.replace(/##.*|(?<!\S)-(?!\S)| !important/g, '').replace(/%\s*([^\s{%]*)[^{%]*{([^}]+>[^}]+)}/g, RmParseSubaliases); // remove comments, loose hyphens, and !important added by e6 CSS
+ aliasStr = aliasStr.replace(/##.*|(?<!\S)-(?= *>)| !important/g, '').replace(/\$\s*([^\s{\$]*)[^{\$]*{([^}]+>[^}]+)}/g, RmParseSubaliases); // remove comments, loose hyphens, and !important added by e6 CSS, subalias syntax
 
  let parsedAlRules = [];
 
@@ -64,7 +91,7 @@ function ParseAliases(aliasStr, fromSearch){
 
   let alRule = {antcds: AntcdsToRegexp(pRes.groups.alAntcds, pRes.groups.alPartial === '>'), 'partial': pRes.groups.alPartial === '>', 'subAliasRefs': [], 'fromSearch': fromSearch||false};
 
-  const justConsqs = pRes.groups.alConsqs.replace(/% *(\d+[ \d]*){(.*?)}/g, (_, captGrIndexes, subAlRef)=>{
+  const justConsqs = pRes.groups.alConsqs.replace(/\$ *(\d+[ \d]*){(.*?)}/g, (_, captGrIndexes, subAlRef)=>{ // subalias syntax
    for (let cGrI of captGrIndexes.match(/\d+/g)){
     cGrI = Math.max(cGrI - 1, 0);
     alRule.subAliasRefs[cGrI] ??= [];
@@ -72,8 +99,8 @@ function ParseAliases(aliasStr, fromSearch){
    }
    return '';
   });
-  alRule.consqStd = `${tcCfg.normChr}${justConsqs.match(/(?<!\S)\$.+{.+}(?!\S)|\S+/g).join(` ${tcCfg.normChr}`)}`;
-  alRule.consqRm = `${tcCfg.rmChr}${justConsqs.match(/(?<!\S)\$.+{.+}(?!\S)|\S+/g).join(` ${tcCfg.rmChr}`)}`;
+  alRule.consqStd = justConsqs.match(/(?<!\S){.+@.+}(?!\S)|\S+/g).join(' '); // dispatch event syntax
+  alRule.consqRm = `${tcCfg.rmChr}${justConsqs.match(/(?<!\S){.+@.+}(?!\S)|\S+/g).join(` ${tcCfg.rmChr}`)}`; // dispatch event syntax
 
   parsedAlRules.push(alRule);
  }
@@ -95,14 +122,14 @@ function AntcdsToRegexp(alAntcds, isPartial){
  isPartial = isPartial ? '\\s*$' : '(?!\\S)';
  if (/\*|(?:&r|&t){.*?}/.test(alAntcds)) {
   let aliasArr = [];
-  for (const newAnt of alAntcds.matchAll(/(?<spType>&r|&t) *(?<spFlags>\S*){(?<spVal>.*?)}|(?<stdTag>\S+)/g)){
-   const regExpFlags = newAnt.groups.spFlags?.replace(/(.)(?=.*\1)/g, '') || 'g';
-   if (newAnt.groups.spVal && newAnt.groups.spType==='&r') aliasArr.push(new RegExp(`${rmOrNormCh}${newAnt.groups.spVal}`, regExpFlags));
-   else if (newAnt.groups.spVal && newAnt.groups.spType==='&t' || newAnt.groups.stdTag) aliasArr.push(new RegExp(`(?<!\\S)${rmOrNormCh}${RegExp.escape(newAnt.groups.spVal||newAnt.groups.stdTag).replaceAll('\\*','(\\S+)')}${isPartial}`, regExpFlags));
+  for (const newAnt of alAntcds.matchAll(/(?<!\S)(?<spType>&r|&t) *(?<spFlags>\S*){(?<spVal>.*?)}(?!\S)|(?<stdTag>\S+)/g)){
+   const regExpFlags = newAnt.groups.spFlags?.replace(/[^dgimsuvy]|(.)(?=.*\1)/g, '') || 'g'; // remove non-flag characters and duplicate characters
+   if (newAnt.groups.spVal && newAnt.groups.spType==='&r') aliasArr.push(new RegExp(`${newAnt.groups.spVal}`, regExpFlags));
+   else if (newAnt.groups.spVal && newAnt.groups.spType==='&t' || newAnt.groups.stdTag) aliasArr.push(new RegExp(`(?<!\\S)${rmChEsc}?${RegExp.escape(newAnt.groups.spVal||newAnt.groups.stdTag).replaceAll('\\*','(\\S+)')}${isPartial}`, regExpFlags));
   }
   return aliasArr;
  }
- else return [new RegExp(`(?<!\\S)${rmOrNormCh}(?:${alAntcds.match(/\S+/g).map(t=>RegExp.escape(t)).join('|')})${isPartial}`,'g')]
+ else return [new RegExp(`(?<!\\S)${rmChEsc}?(?:${alAntcds.match(/\S+/g).map(t=>RegExp.escape(t)).join('|')})${isPartial}`,'g')]
 }
 
 function SliceByCaret(elm){return [elm.value.slice(0, elm.selectionStart), elm.value.slice(elm.selectionStart)]}
@@ -127,12 +154,12 @@ function DispatchEvents(match, evt, extra, selector){
  return '';
 }
 
-function AddRm_PoolSet(match, doRm, doAdd, onSet, onPool, collectionId){
+function AddRm_PoolSet(match, doRm, onSet, onPool, collectionId){
  const link = `<a href="${location.origin+(onSet?/post_sets/:onPool?"/pools/":"/unknown_collection_type/")+collectionId}">${onSet||onPool} #${collectionId}</a>`;
 
- fetch(location.origin + (onPool ? '/pool_element.json' : onSet ? `/post_sets/${collectionId}/${doRm?'remove_posts.json':doAdd?'add_posts.json':'unknown_prefix'}` : 'unknown_collection_type'), {
+ fetch(location.origin + (onPool ? '/pool_element.json' : onSet ? `/post_sets/${collectionId}/${doRm?'remove_posts.json':'add_posts.json'}` : 'unknown_collection_type'), {
   "headers": {"X-CSRF-Token": csrfToken, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
-  "method": onSet||doAdd ? 'POST' : 'DELETE',
+  "method": onSet||!doRm ? 'POST' : 'DELETE',
   "body": onSet ? `post_ids%5B%5D=${curPostId}` : onPool ? `pool_id=${collectionId}&post_id=${curPostId}` : 'unknown_collection_type',
  }).then(resp=>{
   if (resp.ok) {
@@ -144,7 +171,7 @@ function AddRm_PoolSet(match, doRm, doAdd, onSet, onPool, collectionId){
   else resp.message = resp.status;
   return Promise.reject(resp);
  }).catch(err=>{
-  unsafeWindow.E621?.Toast?.create(`Error  ${doRm?'removing from':doAdd?'adding to':'doing unknown operation on'} ${link}: ${err.message}`, {'html': true, 'type': 'alert'});
+  unsafeWindow.E621?.Toast?.create(`Error  ${doRm?'removing from':'adding to'} ${link}: ${err.message}`, {'html': true, 'type': 'alert'});
  });
 
  return '';
@@ -157,7 +184,7 @@ async function EsixRequest(rqOpts, SuccessFn, successVars, ErrorFn, errorVars){
   const esixRq = await fetch(`${location.origin}${rqOpts.path||''}`, fetchOpts);
   const esixResp = await esixRq[rqOpts.readMethod||'json']();
   if (esixRq.ok) SuccessFn(esixResp, successVars);
-  else if (esixRq.status) throw new Error(`${esixRq.status} ${esixResp.message||''}`);
+  else if (esixRq.status) throw new Error(`${esixRq.status}${' '+esixResp.message||''}`);
  } catch (err){ErrorFn(err.message, errorVars)}
 }
 
@@ -166,7 +193,7 @@ function EsixToast(msg, opts, method){unsafeWindow.E621?.Toast?.[method||'notice
 function ErrorToast(errBody, vars){EsixToast(`${vars.errHead||'Error'}: ${errBody}`, vars.etOpts||{}, 'alert')}
 
 function RmFoundTags(tgtTagbox, tStrHalves, rmArr){
- for (let halfI = 0; halfI < 2; halfI++) tStrHalves[halfI] = tStrHalves[halfI].replace(new RegExp(`(?<!\\S)(${tcCfg.invalidateToRm?'':'?:'}${rmArr.map(tToRm=>RegExp.escape(tToRm)).join('|')})(?!\\S)`,'g'), tcCfg.invalidateToRm?`${tcCfg.invChr}$1`:'');
+ for (let halfI = 0; halfI < 2; halfI++) tStrHalves[halfI] = tStrHalves[halfI].replace(new RegExp(`(?<!\\S)(?:${rmArr.map(tToRm=>RegExp.escape(tToRm)).join('|')})(?!\\S)`,'g'), tcCfg.nondestructiveRm?`_$&_`:'');
  tgtTagbox.value = tStrHalves.join('');
  tgtTagbox.selectionStart = tgtTagbox.selectionEnd = tStrHalves[0].length;
 }
@@ -225,29 +252,34 @@ function RunCmds(tgtTagbox){
 
    for (const antcd of alRule.antcds){
     tStrHalves[halfIndex] = tStrHalves[halfIndex].replace(antcd, (match, ...captGr)=>{
-     let consq = match.startsWith(tcCfg.rmChr) ? alRule.consqRm : match.startsWith(tcCfg.normChr) ? alRule.consqStd : 'no_prefix';
+     let consq = match[0] === '-' ? alRule.consqRm : alRule.consqStd;
 
      if (alRule.subAliasRefs.length){ // run subaliases if there are any
+      let sAlChange = false;
       for (let cGrI = 0; cGrI < captGr.length-2; cGrI++){ // each alias with subaliases has an array with keys to subaliases it can use
-       for (const subAlRef of alRule.subAliasRefs[cGrI] || []){ //  %1{genders forms} %2{genders forms} would have [['genders','forms'],['genders','forms']]
-        if (subAlRules[subAlRef]?.[captGr[cGrI]]) consq = consq.replaceAll(`$${cGrI+1}`, subAlRules[subAlRef][captGr[cGrI]]);
+       for (const subAlRef of alRule.subAliasRefs[cGrI] || []){ //  $1{genders forms} $2{genders forms} would have [['genders','forms'],['genders','forms']]
+        if (subAlRules[subAlRef]?.[captGr[cGrI]]){consq = consq.replaceAll(`$${cGrI+1}`, subAlRules[subAlRef][captGr[cGrI]]); sAlChange = true}
        }
       }
+      if (!sAlChange) return match;
      }
      return match.replace(antcd, consq);
     });
    }
   }
   tStrHalves[halfIndex] = tStrHalves[halfIndex].replace(re_dispEvt, DispatchEvents);
-
   if (curPostId && tgtTagbox.getAttribute('data-autocomplete') === 'tag-edit') tStrHalves[halfIndex] = tStrHalves[halfIndex].replace(re_poolSet, AddRm_PoolSet);
+  if (tcCfg.nondestructiveRm && /(?<!\S)UndoRm(?!\S)/g.test(tStrHalves[halfIndex])) tStrHalves[halfIndex] = tStrHalves[halfIndex].replace(re_undoRm, (_,tag)=>tag||'');
  }
  let caretPos = tStrHalves[0].length;
+ let tStr = tStrHalves.join('');
 
- tgtTagbox.value = tStrHalves.join('').replace(re_sortGroup, (_, befCmd, sortGrCmd, aftCmd, offset)=>{
-  let result = (befCmd + aftCmd).split(' ').sort().map((tag,i,arr)=>{return sortGrCmd && i && tag[0]!=arr[i-1][0] ? "\n"+tag : tag}).join(" ").trim();
-  caretPos = offset + result.length; //            ^^^ if there is sortgroup cmd, and tgtTagbox isn't the [0] tag in array, and 1st letter is different from previous tag, prepend tag with \n
-  return result;
+ tgtTagbox.value = tStr.replace(/.+/g, (txtLine, offset)=>{
+  if (/SortTags|SortGroupTags/g.test(txtLine)){
+   txtLine = txtLine.replace(re_sortGroupLine, (_, befCmd, sortGrCmd, aftCmd)=>(befCmd + aftCmd).split(' ').sort().map((tag,i,arr)=>{return sortGrCmd && i && tag[0]!=arr[i-1][0] ? "\n"+tag : tag}).join(" ").trim());
+   caretPos = offset + txtLine.length;
+  }
+  return txtLine;
  }).replaceAll('!|!', (_, offset)=>{caretPos = offset; return ''});
 
  tgtTagbox.selectionStart = tgtTagbox.selectionEnd = caretPos;
@@ -258,11 +290,10 @@ function RunCmds(tgtTagbox){
 document.body.addEventListener('input', PreCmdRun);
 document.body.addEventListener('keydown', PreCmdRun);
 
-let cmdDelayTimer;
 function PreCmdRun(){
  if (!event.target.getAttribute('data-autocomplete')?.startsWith('tag') || event.dispatchedBy === 'tagboxCommands' || !event.target.value?.trim()) return;
 
- if ((tcCfg.runOnKeydown && event.key===tcCfg.keybind || !tcCfg.runOnKeydown && event.type==='input') && aliasRules.length){
+ if ((tcCfg.runOnKeybind && event.key===tcCfg.keybind || !tcCfg.runOnKeybind && event.type==='input') && aliasRules.length){
   clearTimeout(cmdDelayTimer);
   cmdDelayTimer = setTimeout(RunCmds, Math.max(tcCfg.runDelay,0)||0, event.target);
  }
@@ -277,8 +308,7 @@ function detectQuadrupleClick(){ // can't simply use event.detail - it resets af
   quadClickCount++;
   const elm = event.target;
   clearTimeout(quadClickTimer);
-  if (quadClickCount === 4) console.log('DetectQuadClick');
-  if (quadClickCount === 5) OpenEditCssAliases();
+  if (quadClickCount === 4) tcCfg.quadClickToCss ? OpenEditCssAliases() : ToggleGui();
   quadClickTimer = setTimeout(()=>{quadClickCount = 0}, 500);
  }
 }
@@ -292,35 +322,62 @@ new MutationObserver(mutRecList=>{
  for (let mutRec of mutRecList) if (Array.from(mutRec.addedNodes).some(node=>{return node.classList?.contains('ui-autocomplete-dropdown')})) for (const elm of autocompleteDropdowns) elm.addEventListener('click', RunRm);
 }).observe(document.body, {childList: true});
 
-function OpenEditCssAliases(){window.open(`${location.origin}/users/settings?find=e+d+i+t+++t+c+++css`, '_blank')}
+function OpenEditCssAliases(){window.open(`${cssAliasFocusPath}`, '_blank')}
 
 function FocusCssAliases(cssForm, index, delay){setTimeout(()=>{cssForm.selectionStart = cssForm.selectionEnd = index; cssForm.blur(); cssForm.focus()}, delay)}
 
 if (location.search.endsWith('e+d+i+t+++t+c+++css')){
  const cssForm = document.getElementById('user_custom_style');
  const cssAliasDef = cssForm.value.match(/\/ *\*al\*\s*/);
- FocusCssAliases(cssForm, cssForm.value.length, 50);
- FocusCssAliases(cssForm, cssAliasDef.index + cssAliasDef[0].length, 100);
+ cssAliasDef && FocusCssAliases(cssForm, cssForm.value.length, 50);
+ cssAliasDef && FocusCssAliases(cssForm, cssAliasDef.index + cssAliasDef[0].length, 100);
 }
 
-function CrElm(elmName, elmProperties, elmAttributes){
- let newElm = Object.assign(document.createElement(elmName), elmProperties);
- for (const attrName in elmAttributes) newElm.setAttribute(attrName, elmAttributes[attrName]);
- return newElm;
+GM_registerMenuCommand('Show settings', ToggleCfgDialog);
+tcCfg.cssAliases && GM_registerMenuCommand('Edit CSS aliases', OpenEditCssAliases);
+
+const navCfgLink = CrElm('a', {'href': `${cssAliasFocusPath}`, 'onclick': ToggleCfgDialog, 'innerHTML': '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m4.074 17.926 5.931-5.931-5.92-5.921m16.862 11.43h-8.899" style="stroke-width:3;stroke-linecap:butt;stroke-linejoin:miter"/><rect width="22.401" height="17.924" x=".799" y="3.038" rx="2.868" ry="2.787" style="opacity:1;stroke-width:1.6"/></svg>'})
+const navCfgLi = CrElm('li', {'title': 'Show TagboxCommnds settings\nOpen in new tab: edit CSS aliases'});
+navCfgLi.append(navCfgLink);
+document.querySelector('.nav-tools.desktop')?.prepend(navCfgLi);
+
+function ToggleCfgDialog(){event.preventDefault(); tcCfgDialog.classList.toggle('hidden')}
+
+function AddSidePanelElm(){
 }
 
-function CrSidePanelElm(){
-}
-
-const tcCfgDialog = CrElm('div', {'id': 'tcCfgDialog'});
+const tcCfgDialog = CrElm('div', {'className': 'tcCfgDialog hidden', 'style': `width: ${GM_getValue('dialogWidth')||'40rem'}`});
+new ResizeObserver(d=>GM_setValue('dialogWidth', d[0].target.style.width)).observe(tcCfgDialog);
 const dSidePanel = CrElm('div');
-const dTextarea = CrElm('textarea');
+const dTextarea = CrElm('textarea', {'value': tcCfg.savedAliases});
+const dCloseBtn = CrElm('button', {'className': 'dCloseBtn','innerText': '✖', 'onclick': ToggleCfgDialog});
 tcCfgDialog.append(dSidePanel);
 tcCfgDialog.append(dTextarea);
+tcCfgDialog.append(dCloseBtn);
 document.body.append(tcCfgDialog);
 //document.body.addEventListener('mousemove', ()=>console.log(event.clientX, event.clientY));
 
-//GM_addStyle(`#tcCfgDialog {
-//z-index:300; position:fixed; inset:0; margin:auto; width: fit-content; height: calc(100vh - 3rem); display: flex; flex-direction: row; overflow: hidden; resize: horizontal;
-//textarea {resize: none; width: 100%}
-//}`);
+GM_addStyle(`.tcCfgDialog {
+ z-index:210;
+ position: fixed;
+ inset: 0;
+ margin: auto;
+ min-width: fit-content;
+ max-width: 99vw;
+ height: calc(100vh - 3rem);
+ display: flex;
+ flex-direction: row;
+ overflow: hidden;
+ resize: horizontal;
+ padding: .5rem;
+ background: var(--color-section, steelblue);
+ border-radius: .25rem;
+ box-shadow: 0 0 .5rem -1px var(--color-background, black);
+ color: var(--color-text, white);
+ gap: .5rem;
+ > div, > textarea {border-radius: inherit}
+ textarea {resize: none; width: 100%; padding: .1rem .4rem}
+ .dCloseBtn {position: absolute; top: 0; right: 0; width: 1.7rem; height: 1.7rem; border-radius: inherit; background-color: inherit; color: var(--color-text, white); font-size: 1.2rem}
+ .dCloseBtn:hover {background-color: var(--palette-background-red, red);}
+}
+.tcCfgDialog.hidden {display: none}`);
