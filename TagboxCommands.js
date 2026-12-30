@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Tagbox Commands 0.2
+// @name         TagboxCommands 0.2
 // @namespace    https://github.com/WaydenceMullins/TagboxCommands
 // @version      0.2
 // @description  Alias and remove commands for e621
@@ -21,39 +21,30 @@
 'use strict';
 
 const cfgDefns = [ // array with default config and its layout in the GUI
- {'type': 'div', 'html': '⟺'},
- {'id':'runOnKeybind', 'type':'checkbox', 'val':true, 'label':'Run on keybind', 'alt':'OFF: run on every tagbox text input'},
- {'id':'runDelay', 'type':'input', 'val':0, 'label':'Run delay', 'alt':'Wait for input to stop to run commands'},
- {'id':'keybind', 'type':'keybind', 'val':' ', 'label':'Keybind'},
- {'id':'rmChr', 'type':'input', 'val':'-', 'label':'Remove (tagbox only)', 'alt':'Customizable remove prefix. Only affects tagbox, alias definitions still use "-".'},
- {'id':'nondestructiveRm', 'type': 'checkbox', 'val':true, 'label':'Nondestructive remove', 'alt':'Instead of removing tag immediately, wrap it in underscores and leaving removal to E6'},
- {'id':'cssAliases', 'type': 'checkbox', 'val':true, 'label':'CSS aliases'},
+ {'id':'cssAliases', 'type': 'checkbox', 'val':true, 'label':'CSS aliases', 'alt':'Load alias definitions from custom CSS'},
  {'id':'quadClickToCss', 'type':'checkbox', 'val':false, 'label':'Quad click opens CSS', 'alt':'OFF: quad click on tagbox opens this GUI'},
+ {'id':'runOnKeybind', 'type':'checkbox', 'val':true, 'label':'Run on keybind', 'alt':'OFF: run on every tagbox text input'},
+ {'id':'keybind', 'type':'keybind', 'val':' ', 'label':'Keybind', 'alt':'Run commands when this key is pressed'},
+ {'id':'runDelay', 'type':'input', 'val':0, 'label':'Delay', 'alt':'Wait this long for input to stop before running commands'},
+ {'id':'rmChr', 'type':'input', 'val':'-', 'label':'Remove', 'alt':'Customizable remove prefix. Only affects tagbox, alias definitions still use "-".'},
+ {'id':'nondestructiveRm', 'type': 'checkbox', 'val':true, 'label':'Nondestructive remove', 'alt':'Instead of removing tag immediately, wrap it in underscores and leave removal to E6'},
  {'id':'savedAliases', 'val': '##basic alias\nloatvi -> looking_at_viewer\n\n##alias with multiple antecedents\nthrquavie\nthquvi tqv -> three-quarter_view\n\n##partial alias\nbro > brown_\n\n##alias with substitution\n*.pen* -> $1_penetrating_$2'},
- {'type': 'div', 'html': 'description placeholder'}
-], csrfToken = document.head.children["csrf-token"]?.attributes.content.value, cssPath = '/users/custom_style.css', cssAliasFocusPath = '/users/settings?find=e+d+i+t+++t+c+++css';
+], csrfToken = document.head.children["csrf-token"]?.attributes.content.value, cssPath = '/users/custom_style.css', focusCssAliasPath = '/users/settings?find=e+d+i+t+++t+c+++css';
 
-let cmdDelayTimer, rmChEsc, re_tagsWithRmChr, re_dispEvt, re_poolSet, re_sortGroupLine, re_undoRm, tcCfg, aliasRules, subAlRules, cssHref = document.querySelector(`link[href^="${cssPath}?md5="]`)?.attributes.href.textContent||cssPath, curPostId = document.querySelector('meta[name="post-id"]')?.getAttribute('content')||0;
+let cmdRunTimeout, rmChEsc, re_tagsWithRmChr, re_dispEvt, re_poolSet, re_sortGroupLine, re_undoRm, tcCfg, aliasRules, subAlRules, cfgElms = {}, cssUpdOnLoad = GM_getValue("lastCssUpd"), cssHref = document.querySelector(`link[href^="${cssPath}?md5="]`)?.attributes.href.textContent, curPostId = document.querySelector('meta[name="post-id"]')?.getAttribute('content')||0;
 SetCfg();
 
 unsafeWindow.tcLog = unsafeWindow.logTc = ()=>{console.log(aliasRules, subAlRules, tcCfg)};
 
-if (location.pathname === '/users/settings') document.body.querySelector('settings-entry[group="customization"] settings-save button')?.addEventListener('click', ()=>GM_setValue("lastCfgUpd", Date.now()));
-GM_addValueChangeListener("lastCfgUpd", SetCfg); // reload settings when they've been updated or ^ CSS was saved ^
-
-function CrElm(elmName, elmProperties, elmAttributes){
- let newElm = Object.assign(document.createElement(elmName), elmProperties);
- for (const attrName in elmAttributes) newElm.setAttribute(attrName, elmAttributes[attrName]);
- return newElm;
-}
+if (location.pathname === '/users/settings') document.body.querySelector('settings-entry[group="customization"] settings-save button')?.addEventListener('click', ()=>GM_setValue("lastCssUpd", Date.now()));
+GM_addValueChangeListener("lastCssUpd", ()=>window.addEventListener('focus', ()=>setTimeout(SetCfg,500),{once: true})); // on CSS save, aliases will be reloaded second after window was focused
+GM_addValueChangeListener("tcCfg", FillDialogCfgValues); // reload settings when they've been updated
 
 function CheckCfg(){for (const def of cfgDefns) if (typeof tcCfg[def.id] !== typeof def.val) tcCfg[def.id] = def.val} // check cfg for invalid/missing values and reset them
 
-function ResetCfg(){
- tcCfg = {}; //                  wipe current cfg
- CheckCfg(); //                  set it to defaults
- GM_setValue("tcCfg", tcCfg); // save current cfg
- SetCfg(); //                    load from saved
+function FillDialogCfgValues(){
+ SetCfg();
+ for (const def of cfgDefns) cfgElms[def.id].type==='checkbox' ? cfgElms[def.id].checked=tcCfg[def.id] : cfgElms[def.id].type.startsWith('text') ? cfgElms[def.id].value=tcCfg[def.id] : tcCfg[def.id]===' ' ? cfgElms[def.id].innerText='Space' : cfgElms[def.id].innerText=tcCfg[def.id];
 }
 
 function SetCfg(){
@@ -74,8 +65,10 @@ function SetCfg(){
 
  aliasRules = aliasRules.concat(ParseAliases(decodeURIComponent(location.search.replaceAll('+'," ")).match(/(?<=\S+:" *?\*al\*)[^]+?>[^]+?(?=\*al\* *?")/g)?.join(' '), true));
 
- EsixRequest({'path': cssHref, 'readMethod': 'text'}, AddCssAliases, undefined, ErrorToast, {'errHead': 'CSS alias error'});
- cssHref = `${cssPath}?v=${Date.now()}`; // bypass browser cache on second and later confing set
+ if (cssHref){
+  cssHref = GM_getValue("lastCssUpd")&&GM_getValue("lastCssUpd")!==cssUpdOnLoad ? `${cssPath}?v=${GM_getValue("lastCssUpd")}` : cssHref; // bypass browser cache if CSS was updated
+  EsixRequest({'path': cssHref, 'readMethod': 'text'}, AddCssAliases, undefined, ErrorToast, {'errHead': 'CSS alias error'});
+ }
 }
 
 function AddCssAliases(esixResp){aliasRules = ParseAliases(esixResp.match(/(?<=\/ *?\*al\*)[^]+?>[^]+?(?=\*al\* *?\/)/g)?.join(' '), false).concat(aliasRules)}
@@ -294,22 +287,22 @@ function PreCmdRun(){
  if (!event.target.getAttribute('data-autocomplete')?.startsWith('tag') || event.dispatchedBy === 'tagboxCommands' || !event.target.value?.trim()) return;
 
  if ((tcCfg.runOnKeybind && event.key===tcCfg.keybind || !tcCfg.runOnKeybind && event.type==='input') && aliasRules.length){
-  clearTimeout(cmdDelayTimer);
-  cmdDelayTimer = setTimeout(RunCmds, Math.max(tcCfg.runDelay,0)||0, event.target);
+  clearTimeout(cmdRunTimeout);
+  cmdRunTimeout = setTimeout(RunCmds, Math.max(tcCfg.runDelay * 1000,0)||0, event.target);
  }
  if ((event.key==="Tab" || event.key==="Enter") && event.defaultPrevented) RunRm(event.target);
 }
 
-let quadClickTimer, quadClickCount = 0;
-document.body.addEventListener('click', detectQuadrupleClick);
+let quadClickTimeout, quadClickCount = 0;
+document.body.addEventListener('click', HandleClicks);
 
-function detectQuadrupleClick(){ // can't simply use event.detail - it resets after 3 clicks
+function HandleClicks(){ // can't simply use event.detail - it resets after 3 clicks
  if (event.target.getAttribute('data-autocomplete')?.startsWith('tag')){
   quadClickCount++;
   const elm = event.target;
-  clearTimeout(quadClickTimer);
-  if (quadClickCount === 4) tcCfg.quadClickToCss ? OpenEditCssAliases() : ToggleGui();
-  quadClickTimer = setTimeout(()=>{quadClickCount = 0}, 500);
+  clearTimeout(quadClickTimeout);
+  if (quadClickCount === 4) tcCfg.quadClickToCss ? OpenEditCssAliases() : ToggleCfgDialog();
+  quadClickTimeout = setTimeout(()=>{quadClickCount = 0}, 500);
  }
 }
 
@@ -322,7 +315,7 @@ new MutationObserver(mutRecList=>{
  for (let mutRec of mutRecList) if (Array.from(mutRec.addedNodes).some(node=>{return node.classList?.contains('ui-autocomplete-dropdown')})) for (const elm of autocompleteDropdowns) elm.addEventListener('click', RunRm);
 }).observe(document.body, {childList: true});
 
-function OpenEditCssAliases(){window.open(`${cssAliasFocusPath}`, '_blank')}
+function OpenEditCssAliases(){window.open(`${focusCssAliasPath}`, '_blank')}
 
 function FocusCssAliases(cssForm, index, delay){setTimeout(()=>{cssForm.selectionStart = cssForm.selectionEnd = index; cssForm.blur(); cssForm.focus()}, delay)}
 
@@ -336,48 +329,123 @@ if (location.search.endsWith('e+d+i+t+++t+c+++css')){
 GM_registerMenuCommand('Show settings', ToggleCfgDialog);
 tcCfg.cssAliases && GM_registerMenuCommand('Edit CSS aliases', OpenEditCssAliases);
 
-const navCfgLink = CrElm('a', {'href': `${cssAliasFocusPath}`, 'onclick': ToggleCfgDialog, 'innerHTML': '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m4.074 17.926 5.931-5.931-5.92-5.921m16.862 11.43h-8.899" style="stroke-width:3;stroke-linecap:butt;stroke-linejoin:miter"/><rect width="22.401" height="17.924" x=".799" y="3.038" rx="2.868" ry="2.787" style="opacity:1;stroke-width:1.6"/></svg>'})
+const navCfgLink = CrElm('a', {'href': `${focusCssAliasPath}`, 'onclick': ToggleCfgDialog, 'innerHTML': '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m4.074 17.926 5.931-5.931-5.92-5.921m16.862 11.43h-8.899" style="stroke-width:3;stroke-linecap:butt;stroke-linejoin:miter"/><rect width="22.401" height="17.924" x=".799" y="3.038" rx="2.868" ry="2.787" style="opacity:1;stroke-width:1.6"/></svg>'})
 const navCfgLi = CrElm('li', {'title': 'Show TagboxCommnds settings\nOpen in new tab: edit CSS aliases'});
 navCfgLi.append(navCfgLink);
 document.querySelector('.nav-tools.desktop')?.prepend(navCfgLi);
 
 function ToggleCfgDialog(){event.preventDefault(); tcCfgDialog.classList.toggle('hidden')}
 
-function AddSidePanelElm(){
+let cfgSaveDelay;
+
+function SetCfgValue(id, val){
+ clearTimeout(cfgSaveDelay);
+ cfgSaveDelay = setTimeout(()=>{tcCfg[id] = val; GM_setValue("tcCfg", tcCfg)}, 1000);
 }
 
-const tcCfgDialog = CrElm('div', {'className': 'tcCfgDialog hidden', 'style': `width: ${GM_getValue('dialogWidth')||'40rem'}`});
-new ResizeObserver(d=>GM_setValue('dialogWidth', d[0].target.style.width)).observe(tcCfgDialog);
-const dSidePanel = CrElm('div');
-const dTextarea = CrElm('textarea', {'value': tcCfg.savedAliases});
+function CrElm(elmName, elmProperties, elmAttributes){
+ let newElm = Object.assign(document.createElement(elmName), elmProperties);
+ for (const attrName in elmAttributes) newElm.setAttribute(attrName, elmAttributes[attrName]);
+ return newElm;
+}
+
+function AppendCfgElm(def, elm){
+ const isChBox = def.type==='checkbox';
+ cfgElms[def.id] = elm;
+ const label = CrElm('label', {'innerHTML': isChBox ? def.label : `<div>${def.label}</div>`, 'title': def.alt||'', 'className': `dSpItem ${def.id}`});
+ label[isChBox?'prepend':'append'](elm);
+ dSidePanel.append(label);
+}
+
+function SetKeybind(){
+ event.target.innerText = '...';
+ document.body.addEventListener('keyup', ApplyKeybind, {once: true});
+ document.body.addEventListener('mouseup', CancelKeybind, {once: true});
+}
+
+function ApplyKeybind(){
+ event.preventDefault();
+ if (event.key !== "Escape") tcCfg.keybind = event.key;
+ GM_setValue("tcCfg", tcCfg);
+ CancelKeybind();
+}
+
+function CancelKeybind(){
+ cfgElms.keybind.innerText = tcCfg.keybind===' ' ? 'Space' : tcCfg.keybind;
+ document.body.removeEventListener('keyup', ApplyKeybind);
+ document.body.removeEventListener('mouseup', CancelKeybind);
+}
+
+function ResetCfg(){if (confirm('Are you sure?')) GM_setValue("tcCfg", {})}
+
+function MoveCfgDialog(){
+ const dialogLeftMargin = `${Math.max(parseInt(getComputedStyle(tcCfgDialog)['margin-left']) + event.movementX, 0)}px`;
+ tcCfgDialog.style.marginLeft = `min(100vw - var(--CfgDialogWidth) - 1rem, ${dialogLeftMargin}`;
+ GM_setValue('dialogLeftMargin', dialogLeftMargin);
+}
+
+function ResizeCfgDialog(){
+ const properWidth = getComputedStyle(tcCfgDialog).width==='auto' ? GM_getValue('dialogWidth', '650px') : getComputedStyle(tcCfgDialog).width;
+ tcCfgDialog.style.setProperty('--CfgDialogWidth', properWidth);
+ GM_setValue('dialogWidth', properWidth);
+ tcCfgDialog.style.width = 'min(95vw, var(--CfgDialogWidth))';
+}
+
+const tcCfgDialog = CrElm('div', {'className': 'tcCfgDialog hidden', 'style': `--CfgDialogWidth: ${GM_getValue('dialogWidth', '650px')}; width: min(95vw, var(--CfgDialogWidth))${GM_getValue('dialogLeftMargin')?`; margin-left: min(100vw - var(--CfgDialogWidth) - 1rem, ${GM_getValue('dialogLeftMargin')}`:''}`});
+new ResizeObserver(ResizeCfgDialog).observe(tcCfgDialog);
+const dSidePanel = CrElm('div', {'className': 'dSidePanel'});
 const dCloseBtn = CrElm('button', {'className': 'dCloseBtn','innerText': '✖', 'onclick': ToggleCfgDialog});
+const dTextarea = CrElm('textarea', {'value': tcCfg.savedAliases, 'oninput': ()=>SetCfgValue('savedAliases', event.target.value)});
+cfgElms.savedAliases = dTextarea;
+const dSpTitle = CrElm('div', {'innerText': 'TagboxCommands', 'className': 'dSpItem title'});
+dSpTitle.addEventListener('pointerdown', ()=>{
+ if (document.body.clientWidth > 50 * parseFloat(getComputedStyle(document.documentElement).fontSize)){
+  dSpTitle.classList.add('moving');
+  window.addEventListener('mousemove', MoveCfgDialog);
+  window.addEventListener('mouseup', ()=>{window.removeEventListener('mousemove', MoveCfgDialog); dSpTitle.classList.remove('moving')});
+ } else dSidePanel.classList.toggle('expanded');
+});
+dSidePanel.append(dSpTitle);
+
+for (const def of cfgDefns){
+ if (def.type === 'checkbox') AppendCfgElm(def, CrElm('input', {'type': 'checkbox', 'checked': tcCfg[def.id], 'onchange': ()=>SetCfgValue(def.id, event.target.checked)}));
+ else if (def.type === 'input') AppendCfgElm(def, CrElm('input', {'value': tcCfg[def.id], 'placeholder': def.val, 'oninput': ()=>SetCfgValue(def.id, def.id==='runDelay' ? Math.max(event.target.value, 0) : event.target.value)}));
+ else if (def.type === 'keybind') AppendCfgElm(def, CrElm('button', {'innerText': tcCfg[def.id]===' '?'Space':tcCfg[def.id], 'onclick': SetKeybind}));
+}
+const dSpDesc = CrElm('div', {'innerHTML': '<div class="auto">Saved automatically</div><br><a href="https://github.com/WaydenceMullins/TagboxCommands">Github/Manual</a><br><br><a href="https://e621.net/forum_topics/62454">Forum thread</a><br><br>', 'className': 'dSpItem description'});
+dSpDesc.append(CrElm('button', {'innerText': 'Reset settings', 'onclick': ResetCfg}));
+dSidePanel.append(dSpDesc);
+
 tcCfgDialog.append(dSidePanel);
-tcCfgDialog.append(dTextarea);
 tcCfgDialog.append(dCloseBtn);
+tcCfgDialog.append(dTextarea);
 document.body.append(tcCfgDialog);
-//document.body.addEventListener('mousemove', ()=>console.log(event.clientX, event.clientY));
+
 
 GM_addStyle(`.tcCfgDialog {
  z-index:210;
  position: fixed;
  inset: 0;
- margin: auto;
- min-width: fit-content;
- max-width: 99vw;
  height: calc(100vh - 3rem);
  display: flex;
- flex-direction: row;
- overflow: hidden;
- resize: horizontal;
- padding: .5rem;
- background: var(--color-section, steelblue);
  border-radius: .25rem;
+ background: var(--color-section, steelblue);
  box-shadow: 0 0 .5rem -1px var(--color-background, black);
  color: var(--color-text, white);
  gap: .5rem;
- > div, > textarea {border-radius: inherit}
- textarea {resize: none; width: 100%; padding: .1rem .4rem}
+ @media (min-width: 50rem) {margin: auto; min-width: min-content; width: fit-content; max-width: 99vw; padding: .5rem; overflow: hidden; resize: horizontal; .title:before {content: "⇐"} .title:after {content: "⇒"}}
+ @media (max-width: 50rem) {width: 100% !important; height: 100% !important; flex-direction: column; margin: 0 !important; .dSidePanel:not(.expanded) .dSpItem:not(.title) {display: none}  .title:before {content: "▶"} .dSidePanel.expanded .title:before {content: "▼"}}
+ .dSidePanel {display: flex; flex-direction: column; gap: .25rem; background: var(--color-section-lighten-5, steelblue);
+  .title {border-radius: inherit; background: var(--color-section-lighten-10, cadetblue); justify-content: center; user-select: none; cursor: grab}
+  .moving {cursor: grabbing}
+  .title, label {font-weight: 700; display: flex; gap: .25rem; div {text-align: right; flex: 1; @media (max-width: 50rem) {flex: 0 1 4rem}} input:not([type]) {box-sizing: border-box; width: 3rem; margin-right: 4rem} button {box-sizing: border-box; width: 6rem; margin-right: 1rem}}
+  .dSpItem {padding: .25rem .5rem}
+  .description {.auto {font-style: italic; display: block; text-align: center} button {display: block; margin: 0 auto}}
+ }
+ > textarea, .dSidePanel {border-radius: inherit}
+ textarea {box-sizing: border-box; resize: none; width: 100%; height: 100%; padding: .1rem .4rem}
  .dCloseBtn {position: absolute; top: 0; right: 0; width: 1.7rem; height: 1.7rem; border-radius: inherit; background-color: inherit; color: var(--color-text, white); font-size: 1.2rem}
- .dCloseBtn:hover {background-color: var(--palette-background-red, red);}
+ .dCloseBtn:hover {background-color: var(--palette-background-red, red)}
 }
-.tcCfgDialog.hidden {display: none}`);
+.tcCfgDialog.hidden {display: none}
+@media (max-width: 50rem) {body:has(.tcCfgDialog:not(.hidden)) {nav, #page, footer {display: none !important}}}`);
