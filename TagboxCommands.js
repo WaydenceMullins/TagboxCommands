@@ -140,7 +140,7 @@ function DispatchEvents(match, evt, extra, selector){
   if (evt === 'click') setTimeout(()=>{tgtElm.click()}, 1);
   if (evt === 'focus') tgtElm.focus();
   if (evt === 'value' && 'value' in tgtElm) tgtElm.value = extra;
-  if (evt === 'value+' && tgtElm.value) tgtElm.value = tgtElm.value + extra;
+  if (evt === 'value+' && 'value' in tgtElm) tgtElm.value = tgtElm.value + extra;
   if (evt === '+value' && 'value' in tgtElm) tgtElm.value = extra + tgtElm.value;
   if (evt === '-value' || evt === 'value-' && 'value' in tgtElm) tgtElm.value = '';
  }
