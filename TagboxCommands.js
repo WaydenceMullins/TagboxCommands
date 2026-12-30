@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TagboxCommands
 // @namespace    https://github.com/WaydenceMullins/TagboxCommands
-// @version      0.2
+// @version      0.2-pre-1
 // @description  Alias and remove commands for e621
 // @author       Waydence
 // @supportURL   https://github.com/WaydenceMullins/TagboxCommands
@@ -197,13 +197,13 @@ function RunRm(tgtTagbox){ // when called by dropdown click, find tagbox that co
  if (tgtTagbox.getAttribute('data-autocomplete') === 'tag-edit'){
   let tagsToRm = [], tStrHalves = SliceByCaret(tgtTagbox);
 
-  for (let halfI = 0; halfI < 2; halfI++) tStrHalves[halfI] = tStrHalves[halfI].replace(re_tagsWithRmChr, (_,tToRm)=>{tagsToRm.push(tToRm); return ''});
+  for (let halfI = 0; halfI < 2; halfI++) tStrHalves[halfI] = tStrHalves[halfI].replace(re_tagsWithRmChr, (_,tagToRm)=>{tagsToRm.push(tagToRm); return ''});
 
   if (tagsToRm.length){ // loop through tagsToRm backwards and if a tag has *, swap them to \S, do regexp match, and splice found matches over the tag (or remove tag if no matches found)
    for (let i = tagsToRm.length-1; i>=0; i--) if (tagsToRm[i].includes('*')) tagsToRm.splice(i, 1, ...(tStrHalves.join('').match(new RegExp(`(?<!\\S)${RegExp.escape(tagsToRm[i]).replaceAll('\\*','\\S+')}(?!\\S)`,'g'))||[]));
    RmFoundTags(tgtTagbox, tStrHalves, tagsToRm);
 
-   const rmRqOpts = {'path':'/tags/preview.json', 'method':'POST', 'body':`tags=${EncRqTags(tagsToRm)}+${EncRqTags(tgtTagbox.value.split(/\s+/g))}`};
+   const rmRqOpts = {'path':'/tags/preview.json', 'method':'POST', 'body':`tags=${EncodeRqTags(tagsToRm)}+${EncodeRqTags(tgtTagbox.value.split(/\s+/g))}`};
    EsixRequest(rmRqOpts, RmAliasedImpliedTags, {'tgtTagbox':tgtTagbox, 'tagsToRm':tagsToRm}, ErrorToast, {'errHead': 'Tag remove error'});
   }
  }
@@ -211,7 +211,7 @@ function RunRm(tgtTagbox){ // when called by dropdown click, find tagbox that co
  console.log(`Took ${performance.now()-perf} ms to run`);
 }
 
-function EncRqTags(arr){for (let i = 0; i < arr.length; i++) arr[i] = encodeURIComponent(arr[i]); return arr.join('+')}
+function EncodeRqTags(arr){for (let i = 0; i < arr.length; i++) arr[i] = encodeURIComponent(arr[i]); return arr.join('+')}
 
 function RmAliasedImpliedTags(esixResp, rqVars){
  let setToRm = new Set(rqVars.tagsToRm);
@@ -220,11 +220,7 @@ function RmAliasedImpliedTags(esixResp, rqVars){
  // if implication of a tag is in the set, add tag's name and alias to the set
  for (const respTag of esixResp) for (const implication of respTag.implies||[]) setToRm.has(implication) && setToRm.add(respTag.name) && respTag.alias && setToRm.add(respTag.alias);
 
- if (setToRm.size){
-  const tStrHalves = SliceByCaret(rqVars.tgtTagbox);
-  RmFoundTags(rqVars.tgtTagbox, tStrHalves, Array.from(setToRm));
-  PokeTagbox(rqVars.tgtTagbox);
- }
+ setToRm.size && (RmFoundTags(rqVars.tgtTagbox,SliceByCaret(rqVars.tgtTagbox),Array.from(setToRm)), PokeTagbox(rqVars.tgtTagbox));
 }
 
 let perf;
