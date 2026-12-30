@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         TagboxCommands 0.2
+// @name         TagboxCommands
 // @namespace    https://github.com/WaydenceMullins/TagboxCommands
 // @version      0.2
 // @description  Alias and remove commands for e621
@@ -447,5 +447,4 @@ GM_addStyle(`.tcCfgDialog {
  .dCloseBtn {position: absolute; top: 0; right: 0; width: 1.7rem; height: 1.7rem; border-radius: inherit; background-color: inherit; color: var(--color-text, white); font-size: 1.2rem}
  .dCloseBtn:hover {background-color: var(--palette-background-red, red)}
 }
-.tcCfgDialog.hidden {display: none}
-@media (max-width: 50rem) {body:has(.tcCfgDialog:not(.hidden)) {nav, #page, footer {display: none !important}}}`);
+.tcCfgDialog.hidden {display: none}`);
