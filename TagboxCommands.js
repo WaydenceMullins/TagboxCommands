@@ -214,17 +214,11 @@ function RunRm(tgtTagbox){ // when called by dropdown click, find tagbox that co
 function EncRqTags(arr){for (let i = 0; i < arr.length; i++) arr[i] = encodeURIComponent(arr[i]); return arr.join('+')}
 
 function RmAliasedImpliedTags(esixResp, rqVars){
- let setToRm = new Set;
-
- for (const reqTag of rqVars.tagsToRm){
-  for (const respTag of esixResp){
-   if (reqTag === respTag.name){
-    if (respTag.alias) setToRm.add(respTag.alias);
-    if (respTag.implies) for (const implTag of respTag.implies) setToRm.add(implTag);
-   }
-  }
- }
- for (const respTag of esixResp) if (setToRm.has(respTag.alias)) setToRm.add(respTag.name);
+ let setToRm = new Set(rqVars.tagsToRm);
+ // if alias of a tag is in the set, add its name to the set; if name is in the set, and it has alias, add alias to the set
+ for (const respTag of esixResp) respTag.alias && (setToRm.has(respTag.alias) && setToRm.add(respTag.name), setToRm.has(respTag.name) && setToRm.add(respTag.alias));
+ // if implication of a tag is in the set, add tag's name and alias to the set
+ for (const respTag of esixResp) for (const implication of respTag.implies||[]) setToRm.has(implication) && setToRm.add(respTag.name) && respTag.alias && setToRm.add(respTag.alias);
 
  if (setToRm.size){
   const tStrHalves = SliceByCaret(rqVars.tgtTagbox);
