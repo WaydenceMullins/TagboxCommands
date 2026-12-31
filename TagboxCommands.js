@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TagboxCommands
 // @namespace    https://github.com/WaydenceMullins/TagboxCommands
-// @version      0.2-pre-2
+// @version      0.2-pre-3
 // @description  Alias and remove commands for e621
 // @author       Waydence
 // @supportURL   https://github.com/WaydenceMullins/TagboxCommands
@@ -307,13 +307,11 @@ new MutationObserver(mutRecList=>{
 
 function OpenEditCssAliases(){window.open(`${focusCssAliasPath}`, '_blank')}
 
-function FocusCssAliases(cssForm, index, delay){setTimeout(()=>{cssForm.selectionStart = cssForm.selectionEnd = index; cssForm.blur(); cssForm.focus()}, delay)}
-
 if (location.search.endsWith('e+d+i+t+++t+c+++css')){
  const cssForm = document.getElementById('user_custom_style');
  const cssAliasDef = cssForm.value.match(/\/ *\*al\*\s*/);
- cssAliasDef && FocusCssAliases(cssForm, cssForm.value.length, 50);
- cssAliasDef && FocusCssAliases(cssForm, cssAliasDef.index + cssAliasDef[0].length, 100);
+ setTimeout(()=>{cssForm.selectionStart = cssForm.selectionEnd = cssForm.value.length; cssForm.blur(); cssForm.focus()}, 100);
+ setTimeout(()=>{cssForm.selectionStart = cssForm.selectionEnd = cssAliasDef.index + cssAliasDef[0].length; cssForm.blur(); cssForm.focus()}, 200);
 }
 
 GM_registerMenuCommand('Show settings', ToggleCfgDialog);
