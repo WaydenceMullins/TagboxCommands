@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TagboxCommands
 // @namespace    https://github.com/WaydenceMullins/TagboxCommands
-// @version      0.2-pre-4
+// @version      0.2-pre-5
 // @description  Alias and remove commands for e621
 // @author       Waydence
 // @supportURL   https://github.com/WaydenceMullins/TagboxCommands
@@ -75,7 +75,7 @@ function AddCssAliases(esixResp){aliasRules = ParseAliases(esixResp.match(/(?<=\
 
 function ParseAliases(aliasStr, fromSearch){
  if (!aliasStr) return [];
- aliasStr = aliasStr.replace(/##.*|(?<!\S)-(?= +>)| !important/g, '').replace(/\$\s*([^\s{\$]*)[^{\$]*{([^}]+>[^}]+)}/g, RmParseSubaliases); // remove comments, loose hyphens, and !important added by e6 CSS, subalias syntax
+ aliasStr = aliasStr.replace(/(?<!.+>.*{.+@.*)#.*|(?<!\S)-(?= +>)| !important/g, '').replace(/\$\s*([^\s{\$]*)[^{\$]*{([^}]+>[^}]+)}/g, RmParseSubaliases); // remove comments, loose hyphens, and !important added by e6 CSS, subalias syntax
 
  let parsedAlRules = [];
 
