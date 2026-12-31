@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TagboxCommands
 // @namespace    https://github.com/WaydenceMullins/TagboxCommands
-// @version      0.2-pre-5
+// @version      0.2-pre-6
 // @description  Alias and remove commands for e621
 // @author       Waydence
 // @supportURL   https://github.com/WaydenceMullins/TagboxCommands
@@ -238,13 +238,12 @@ function RunCmds(tgtTagbox){
      let consq = match[0] === '-' ? alRule.consqRm : alRule.consqStd;
 
      if (alRule.subAliasRefs.length){ // run subaliases if there are any
-      let captGrRemain = captGr.length-2;
       for (let cGrI = 0; cGrI < captGr.length-2; cGrI++){ // each alias with subaliases has an array with keys to subaliases it can use
        for (const subAlRef of alRule.subAliasRefs[cGrI] || []){ //  $1{genders forms} $2{genders forms} would have [['genders','forms'],['genders','forms']]
-        if (subAlRules[subAlRef]?.[captGr[cGrI]]){consq = consq.replaceAll(`$${cGrI+1}`, subAlRules[subAlRef][captGr[cGrI]]); captGrRemain--}
+        if (subAlRules[subAlRef]?.[captGr[cGrI]]) consq = consq.replaceAll(`$${cGrI+1}`, subAlRules[subAlRef][captGr[cGrI]]);
        }
       }
-      if (captGrRemain) return match;
+      if (/\$\d+/.test(consq)) return match;
      }
      return match.replace(antcd, consq);
     });
