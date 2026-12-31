@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TagboxCommands
 // @namespace    https://github.com/WaydenceMullins/TagboxCommands
-// @version      0.2-pre-1
+// @version      0.2-pre-2
 // @description  Alias and remove commands for e621
 // @author       Waydence
 // @supportURL   https://github.com/WaydenceMullins/TagboxCommands
@@ -75,12 +75,12 @@ function AddCssAliases(esixResp){aliasRules = ParseAliases(esixResp.match(/(?<=\
 
 function ParseAliases(aliasStr, fromSearch){
  if (!aliasStr) return [];
- aliasStr = aliasStr.replace(/##.*|(?<!\S)-(?= *>)| !important/g, '').replace(/\$\s*([^\s{\$]*)[^{\$]*{([^}]+>[^}]+)}/g, RmParseSubaliases); // remove comments, loose hyphens, and !important added by e6 CSS, subalias syntax
+ aliasStr = aliasStr.replace(/##.*|(?<!\S)-(?= +>)| !important/g, '').replace(/\$\s*([^\s{\$]*)[^{\$]*{([^}]+>[^}]+)}/g, RmParseSubaliases); // remove comments, loose hyphens, and !important added by e6 CSS, subalias syntax
 
  let parsedAlRules = [];
 
  for (const pRes of aliasStr.matchAll(/(?<alAntcds>[^]*?)(?<alPartial>-?>)(?<alConsqs>[^,\n]*)[,\n]?/g)){
-  if (!pRes.groups.alAntcds && !pRes.groups.alPartial && !pRes.groups.alConsqs) continue;
+  if (!pRes.groups.alAntcds.trim() || !pRes.groups.alPartial || !pRes.groups.alConsqs.trim()) continue;
 
   let alRule = {antcds: AntcdsToRegexp(pRes.groups.alAntcds, pRes.groups.alPartial === '>'), 'partial': pRes.groups.alPartial === '>', 'subAliasRefs': [], 'fromSearch': fromSearch||false};
 
